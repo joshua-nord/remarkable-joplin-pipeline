@@ -35,7 +35,10 @@ class XochitlSyncer:
         self.ssh_client.run("uname -a && test -d \"$HOME/.local/share/remarkable/xochitl\"")
 
     def sync(self) -> SyncResult:
-        self.local_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.local_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise SyncCommandError(f"Unable to prepare local xochitl directory {self.local_dir}: {exc}") from exc
         remote_source = f"{self.ssh_client.user}@{self.ssh_client.host}:{self.remote_dir}/"
         rsync_command = [
             "rsync",
@@ -82,6 +85,10 @@ class XochitlSyncer:
                 "BatchMode=yes",
                 "-o",
                 "StrictHostKeyChecking=accept-new",
+                "-o",
+                "HostKeyAlgorithms=+ssh-rsa",
+                "-o",
+                "PubkeyAcceptedAlgorithms=+ssh-rsa",
             ]
         )
 

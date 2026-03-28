@@ -39,7 +39,7 @@ def load_settings() -> RemarkableSyncSettings:
     if not ssh_key_path:
         raise RemarkableConfigurationError("REMARKABLE_SSH_KEY_PATH is required")
 
-    key_path = Path(ssh_key_path)
+    key_path = Path(ssh_key_path).expanduser()
     if not key_path.exists():
         raise RemarkableConfigurationError(f"SSH key does not exist: {key_path}")
 

@@ -70,3 +70,7 @@ def main() -> int:
     except SyncCommandError as exc:
         logger.error("Sync failed: %s", exc)
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
