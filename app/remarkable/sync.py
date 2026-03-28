@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import logging
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.remarkable.exceptions import SyncCommandError
+from app.remarkable.ssh_client import SSHClient
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class SyncResult:
+    local_dir: Path
+    file_count: int
+    total_bytes: int
+
+
+class XochitlSyncer:
+    def __init__(
+        self,
+        *,
+        ssh_client: SSHClient,
+        remote_dir: str,
+        local_dir: Path,
+    ) -> None:
+        self.ssh_client = ssh_client
+        self.remote_dir = remote_dir.rstrip("/")
+        self.local_dir = local_dir
+
+    def verify_connection(self) -> None:
+        logger.info("Verifying SSH connectivity to reMarkable host %s", self.ssh_client.host)
+        self.ssh_client.run("uname -a && test -d \"$HOME/.local/share/remarkable/xochitl\"")
+
+    def sync(self) -> SyncResult:
+        self.local_dir.mkdir(parents=True, exist_ok=True)
+        remote_source = f"{self.ssh_client.user}@{self.ssh_client.host}:{self.remote_dir}/"
+        rsync_command = [
+            "rsync",
+            "-az",
+            "--delete",
+            "-e",
+            self._rsync_ssh_command(),
+            remote_source,
+            f"{self.local_dir}/",
+        ]
+        logger.info("Syncing xochitl from %s to %s", remote_source, self.local_dir)
+        logger.debug("rsync exec: %s", rsync_command)
+        try:
+            subprocess.run(
+                rsync_command,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise SyncCommandError(
+                f"rsync failed: {exc.stderr.strip() or exc.stdout.strip() or exc}"
+            ) from exc
+
+        file_count, total_bytes = self._summarize_local_dir()
+        logger.info("Sync complete: files=%s bytes=%s dir=%s", file_count, total_bytes, self.local_dir)
+        return SyncResult(
+            local_dir=self.local_dir,
+            file_count=file_count,
+            total_bytes=total_bytes,
+        )
+
+    def _rsync_ssh_command(self) -> str:
+        return " ".join(
+            [
+                "ssh",
+                "-i",
+                str(self.ssh_client.identity_file),
+                "-p",
+                str(self.ssh_client.port),
+                "-o",
+                f"ConnectTimeout={self.ssh_client.connect_timeout}",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+            ]
+        )
+
+    def _summarize_local_dir(self) -> tuple[int, int]:
+        file_count = 0
+        total_bytes = 0
+        for path in self.local_dir.rglob("*"):
+            if not path.is_file():
+                continue
+            file_count += 1
+            total_bytes += path.stat().st_size
+        return file_count, total_bytes

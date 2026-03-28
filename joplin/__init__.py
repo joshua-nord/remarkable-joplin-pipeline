@@ -1,0 +1,1 @@
+"""Joplin Data API client."""

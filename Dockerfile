@@ -1,0 +1,27 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates openssh-client rsync \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml README.md /app/
+COPY importer /app/importer
+COPY joplin /app/joplin
+COPY remarkable /app/remarkable
+COPY main.py /app/main.py
+
+RUN pip install --no-cache-dir .
+
+# Install rm2pdf from upstream source.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends golang-go git \
+    && GOBIN=/usr/local/bin go install github.com/rorycl/rm2pdf@v0.1.7 \
+    && apt-get purge -y --auto-remove golang-go git \
+    && rm -rf /var/lib/apt/lists/*
+
+CMD ["python", "main.py"]
