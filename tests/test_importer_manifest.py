@@ -19,6 +19,10 @@ class ManifestTests(unittest.TestCase):
                         "source_uuid": "abc",
                         "title": "Meeting Notes",
                         "source_modified_ts": 123,
+                        "exported_at": "2026-03-28T15:00:00-04:00",
+                        "folder_path": "Work/Notes",
+                        "document_type": "DocumentType",
+                        "source_pdf_present": False,
                     }
                 )
             )
@@ -30,3 +34,5 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(manifest.source_uuid, "abc")
             self.assertEqual(manifest.title, "Meeting Notes")
             self.assertEqual(manifest.source_modified_ts, 123)
+            self.assertEqual(manifest.exported_at, "2026-03-28T15:00:00-04:00")
+            self.assertEqual(manifest.folder_path, "Work/Notes")

@@ -5,6 +5,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
+from importer.exceptions import JoplinApiError
 from importer.manifest import load_manifest_for_pdf
 from importer.models import ImportCandidate, ImportResult
 from importer.state import ImportStateStore
@@ -40,42 +41,50 @@ class PdfImporter:
         ]
 
         for candidate in self._scan_candidates():
-            if self.state_store.has_hash(candidate.sha256):
+            existing = self.state_store.get_import(candidate.source_key)
+            if existing is not None and existing.pdf_sha256 == candidate.sha256:
                 result.skipped_count += 1
-                logger.debug("Skipping already imported PDF: %s", candidate.path)
+                logger.debug("Skipping already imported export: %s", candidate.path)
                 continue
 
-            imported_at = datetime.now().astimezone()
-            note_title = f"{datetime.fromtimestamp(candidate.source_modified_ts).strftime('%Y-%m-%d %H:%M')} - {candidate.title}"
-            note_body = "\n".join(
-                [
-                    "Source: reMarkable",
-                    f"Imported: {imported_at.isoformat()}",
-                    f"Original title: {candidate.title}",
-                    f"Source UUID: {candidate.source_uuid or 'unknown'}",
-                ]
-            )
+            try:
+                imported_at = datetime.now().astimezone()
+                note_title = self._note_title(candidate)
+                note_body = self._note_body(candidate, imported_at)
 
-            resource_id = self.joplin_client.create_resource(candidate.path)
-            note_id = self.joplin_client.create_note(
-                parent_id=notebook_id,
-                title=note_title,
-                body=f"{note_body}\n\nAttachment: [PDF](:/{resource_id})",
-            )
+                resource_id = self.joplin_client.create_resource(candidate.path)
+                if existing is not None:
+                    note_id = self._upsert_note(
+                        existing.note_id,
+                        notebook_id,
+                        note_title,
+                        note_body,
+                        resource_id,
+                    )
+                else:
+                    note_id = self.joplin_client.create_note(
+                        parent_id=notebook_id,
+                        title=note_title,
+                        body=f"{note_body}\n\nAttachment: [PDF](:/{resource_id})",
+                    )
 
-            for tag_id in tag_ids:
-                self.joplin_client.attach_tag_to_note(tag_id, note_id)
+                for tag_id in tag_ids:
+                    self.joplin_client.attach_tag_to_note(tag_id, note_id)
 
-            self.state_store.record_import(
-                sha256=candidate.sha256,
-                file_path=str(candidate.path),
-                source_modified_ts=candidate.source_modified_ts,
-                note_id=note_id,
-                resource_id=resource_id,
-                imported_at=imported_at.isoformat(),
-            )
-            result.imported_count += 1
-            logger.info("Imported PDF into Joplin: %s", candidate.path)
+                self.state_store.record_import(
+                    source_key=candidate.source_key,
+                    source_uuid=candidate.source_uuid,
+                    pdf_sha256=candidate.sha256,
+                    file_path=str(candidate.path),
+                    note_id=note_id,
+                    resource_id=resource_id,
+                    imported_at=imported_at.isoformat(),
+                )
+                result.imported_count += 1
+                logger.info("Imported PDF into Joplin: %s", candidate.path)
+            except JoplinApiError as exc:
+                result.failed_count += 1
+                logger.error("Failed to import %s: %s", candidate.path, exc)
 
         return result
 
@@ -92,9 +101,62 @@ class PdfImporter:
                     title=manifest.title if manifest else path.stem,
                     source_modified_ts=source_modified_ts,
                     source_uuid=manifest.source_uuid if manifest else None,
+                    exported_at=manifest.exported_at if manifest else None,
+                    folder_path=manifest.folder_path if manifest else None,
+                    document_type=manifest.document_type if manifest else None,
+                    source_pdf_present=manifest.source_pdf_present if manifest else None,
                 )
             )
         return candidates
+
+    def _note_title(self, candidate: ImportCandidate) -> str:
+        title_dt = self._preferred_timestamp(candidate)
+        return f"{title_dt.strftime('%Y-%m-%d %H:%M')} - {candidate.title}"
+
+    def _note_body(self, candidate: ImportCandidate, imported_at: datetime) -> str:
+        exported_value = candidate.exported_at or datetime.fromtimestamp(candidate.source_modified_ts).astimezone().isoformat()
+        lines = [
+            "Source: reMarkable",
+            f"Original title: {candidate.title}",
+            f"Source UUID: {candidate.source_uuid or 'unknown'}",
+            f"Exported: {exported_value}",
+            f"Imported: {imported_at.isoformat()}",
+            f"Folder path: {candidate.folder_path or '(root)'}",
+        ]
+        if candidate.document_type:
+            lines.append(f"Document type: {candidate.document_type}")
+        return "\n".join(lines)
+
+    def _upsert_note(
+        self,
+        note_id: str,
+        notebook_id: str,
+        note_title: str,
+        note_body: str,
+        resource_id: str,
+    ) -> str:
+        try:
+            return self.joplin_client.update_note(
+                note_id=note_id,
+                parent_id=notebook_id,
+                title=note_title,
+                body=f"{note_body}\n\nAttachment: [PDF](:/{resource_id})",
+            )
+        except JoplinApiError:
+            return self.joplin_client.create_note(
+                parent_id=notebook_id,
+                title=note_title,
+                body=f"{note_body}\n\nAttachment: [PDF](:/{resource_id})",
+            )
+
+    @staticmethod
+    def _preferred_timestamp(candidate: ImportCandidate) -> datetime:
+        if candidate.exported_at:
+            try:
+                return datetime.fromisoformat(candidate.exported_at)
+            except ValueError:
+                pass
+        return datetime.fromtimestamp(candidate.source_modified_ts).astimezone()
 
     @staticmethod
     def _sha256(path: Path) -> str:

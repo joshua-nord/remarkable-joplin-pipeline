@@ -1,7 +1,19 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(slots=True)
+class ImportRecord:
+    source_key: str
+    source_uuid: str | None
+    pdf_sha256: str
+    file_path: str
+    note_id: str
+    resource_id: str
+    imported_at: str
 
 
 class ImportStateStore:
@@ -15,10 +27,11 @@ class ImportStateStore:
     def _init_schema(self) -> None:
         self._conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS imported_files (
-                sha256 TEXT PRIMARY KEY,
+            CREATE TABLE IF NOT EXISTS imports (
+                source_key TEXT PRIMARY KEY,
+                source_uuid TEXT,
+                pdf_sha256 TEXT NOT NULL,
                 file_path TEXT NOT NULL,
-                source_modified_ts INTEGER NOT NULL,
                 note_id TEXT NOT NULL,
                 resource_id TEXT NOT NULL,
                 imported_at TEXT NOT NULL
@@ -27,38 +40,55 @@ class ImportStateStore:
         )
         self._conn.commit()
 
-    def has_hash(self, sha256: str) -> bool:
+    def get_import(self, source_key: str) -> ImportRecord | None:
         row = self._conn.execute(
-            "SELECT 1 FROM imported_files WHERE sha256 = ?",
-            (sha256,),
+            """
+            SELECT source_key, source_uuid, pdf_sha256, file_path, note_id, resource_id, imported_at
+            FROM imports
+            WHERE source_key = ?
+            """,
+            (source_key,),
         ).fetchone()
-        return row is not None
+        if row is None:
+            return None
+        return ImportRecord(
+            source_key=row["source_key"],
+            source_uuid=row["source_uuid"],
+            pdf_sha256=row["pdf_sha256"],
+            file_path=row["file_path"],
+            note_id=row["note_id"],
+            resource_id=row["resource_id"],
+            imported_at=row["imported_at"],
+        )
 
     def record_import(
         self,
         *,
-        sha256: str,
+        source_key: str,
+        source_uuid: str | None,
+        pdf_sha256: str,
         file_path: str,
-        source_modified_ts: int,
         note_id: str,
         resource_id: str,
         imported_at: str,
     ) -> None:
         self._conn.execute(
             """
-            INSERT OR REPLACE INTO imported_files (
-                sha256,
+            INSERT OR REPLACE INTO imports (
+                source_key,
+                source_uuid,
+                pdf_sha256,
                 file_path,
-                source_modified_ts,
                 note_id,
                 resource_id,
                 imported_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                sha256,
+                source_key,
+                source_uuid,
+                pdf_sha256,
                 file_path,
-                source_modified_ts,
                 note_id,
                 resource_id,
                 imported_at,

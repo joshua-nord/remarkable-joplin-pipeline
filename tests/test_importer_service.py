@@ -13,6 +13,7 @@ class FakeJoplinClient:
     def __init__(self) -> None:
         self.created_resources: list[Path] = []
         self.created_notes: list[tuple[str, str, str]] = []
+        self.updated_notes: list[tuple[str, str, str, str]] = []
         self.attached_tags: list[tuple[str, str]] = []
 
     def ensure_notebook(self, title: str) -> str:
@@ -28,6 +29,10 @@ class FakeJoplinClient:
     def create_note(self, *, parent_id: str, title: str, body: str) -> str:
         self.created_notes.append((parent_id, title, body))
         return "note-1"
+
+    def update_note(self, *, note_id: str, parent_id: str, title: str, body: str) -> str:
+        self.updated_notes.append((note_id, parent_id, title, body))
+        return note_id
 
     def attach_tag_to_note(self, tag_id: str, note_id: str) -> None:
         self.attached_tags.append((tag_id, note_id))
@@ -66,9 +71,10 @@ class ImporterServiceTests(unittest.TestCase):
             state_path = Path(tmp) / "imports.sqlite3"
             store = ImportStateStore(state_path)
             store.record_import(
-                sha256="abc",
+                source_key="source-1",
+                source_uuid="source-1",
+                pdf_sha256="abc",
                 file_path="/tmp/file.pdf",
-                source_modified_ts=1,
                 note_id="note",
                 resource_id="resource",
                 imported_at="2026-03-28T12:00:00+00:00",
@@ -76,6 +82,6 @@ class ImporterServiceTests(unittest.TestCase):
             store.close()
 
             conn = sqlite3.connect(state_path)
-            count = conn.execute("SELECT COUNT(*) FROM imported_files").fetchone()[0]
+            count = conn.execute("SELECT COUNT(*) FROM imports").fetchone()[0]
             conn.close()
             self.assertEqual(count, 1)

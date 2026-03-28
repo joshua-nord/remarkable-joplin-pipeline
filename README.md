@@ -111,6 +111,30 @@ The export step:
 - stores export state in sqlite under `STATE_DIR`
 - skips unchanged documents on rerun when the source signature matches
 
+## Full Pipeline
+
+The top-level app now runs the three stages in order:
+
+1. sync
+2. export
+3. import
+
+By default:
+
+```bash
+python main.py --verbose
+```
+
+Stage-specific runs:
+
+```bash
+python main.py --sync-only
+python main.py --export-only
+python main.py --import-only
+```
+
+The import stage reads only from exported PDFs and their sidecar manifests in `EXPORT_DIR`. It does not inspect raw `xochitl` directly.
+
 ## Runtime paths
 
 - Xochitl mirror: `/data/xochitl`

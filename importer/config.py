@@ -19,7 +19,7 @@ class Settings:
     remarkable_remote_dir: str
     rm2pdf_path: Path | None
     xochitl_dir: Path
-    pdf_scan_dir: Path
+    export_dir: Path
     state_db_path: Path
 
 
@@ -37,8 +37,8 @@ def load_settings() -> Settings:
     )
     rm2pdf_path = os.getenv("RM2PDF_PATH")
     xochitl_dir = Path(os.getenv("XOCHITL_DIR", "/data/xochitl"))
-    pdf_scan_dir = Path(os.getenv("PDF_SCAN_DIR", "/data/exported"))
-    state_db_path = Path(os.getenv("STATE_DB_PATH", "/data/state/imports.sqlite3"))
+    export_dir = Path(os.getenv("EXPORT_DIR", os.getenv("PDF_SCAN_DIR", "/data/exported")))
+    state_db_path = Path(os.getenv("STATE_DB_PATH", os.path.join(os.getenv("STATE_DIR", "/data/state"), "imports.sqlite3")))
 
     if not joplin_token:
         raise PipelineConfigurationError("JOPLIN_TOKEN is required")
@@ -54,6 +54,6 @@ def load_settings() -> Settings:
         remarkable_remote_dir=remarkable_remote_dir,
         rm2pdf_path=Path(rm2pdf_path) if rm2pdf_path else None,
         xochitl_dir=xochitl_dir,
-        pdf_scan_dir=pdf_scan_dir,
+        export_dir=export_dir,
         state_db_path=state_db_path,
     )

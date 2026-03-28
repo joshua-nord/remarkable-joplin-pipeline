@@ -1,4 +1,4 @@
-from importer.app import main
+from app.pipeline import main
 
 
 if __name__ == "__main__":

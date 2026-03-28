@@ -40,6 +40,14 @@ class JoplinClient:
         }
         return self._request("POST", "/notes", json=payload)["id"]
 
+    def update_note(self, *, note_id: str, parent_id: str, title: str, body: str) -> str:
+        payload = {
+            "parent_id": parent_id,
+            "title": title,
+            "body": body,
+        }
+        return self._request("PUT", f"/notes/{note_id}", json=payload)["id"]
+
     def create_resource(self, path: Path) -> str:
         try:
             with path.open("rb") as handle:
