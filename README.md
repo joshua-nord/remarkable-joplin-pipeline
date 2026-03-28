@@ -79,6 +79,38 @@ Useful flags:
 - `--skip-verify`: skip the initial SSH command check
 - `--summary-only`: only inspect the local mirror, without contacting the tablet
 
+## Local PDF Export
+
+Local export is intentionally separate from tablet sync. It works only from the mirrored `XOCHITL_DIR`.
+
+Run it with:
+
+```bash
+python -m app.remarkable.export_cli --plan-only
+python -m app.remarkable.export_cli --verbose
+```
+
+Or via the installed script:
+
+```bash
+remarkable-local-export --plan-only
+remarkable-local-export --verbose
+```
+
+Defaults:
+
+- `XOCHITL_DIR=/data/xochitl`
+- `EXPORT_DIR=/data/exported`
+- `STATE_DIR=/data/state`
+
+The export step:
+
+- discovers local documents from `.metadata` and `.content`
+- decides what is exportable
+- writes exported PDFs into `EXPORT_DIR`
+- stores export state in sqlite under `STATE_DIR`
+- skips unchanged documents on rerun when the source signature matches
+
 ## Runtime paths
 
 - Xochitl mirror: `/data/xochitl`

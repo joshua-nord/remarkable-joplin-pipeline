@@ -15,6 +15,7 @@ dependencies = [
 [project.scripts]
 remarkable-joplin-pipeline = "main:main"
 remarkable-source-sync = "app.remarkable.cli:main"
+remarkable-local-export = "app.remarkable.export_cli:main"
 
 [tool.setuptools]
 py-modules = ["main"]

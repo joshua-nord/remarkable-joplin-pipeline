@@ -20,7 +20,15 @@ class RemarkableSyncSettings:
     local_dir: Path
 
 
-def load_settings() -> RemarkableSyncSettings:
+@dataclass(slots=True)
+class RemarkableExportSettings:
+    xochitl_dir: Path
+    export_dir: Path
+    state_dir: Path
+    rm2pdf_path: Path
+
+
+def load_sync_settings() -> RemarkableSyncSettings:
     load_dotenv()
 
     host = os.getenv("REMARKABLE_HOST", "").strip()
@@ -52,3 +60,28 @@ def load_settings() -> RemarkableSyncSettings:
         remote_dir=remote_dir,
         local_dir=local_dir,
     )
+
+
+def load_export_settings(*, require_rm2pdf: bool = True) -> RemarkableExportSettings:
+    load_dotenv()
+
+    xochitl_dir = Path(os.getenv("XOCHITL_DIR", "/data/xochitl"))
+    export_dir = Path(os.getenv("EXPORT_DIR", "/data/exported"))
+    state_dir = Path(os.getenv("STATE_DIR", "/data/state"))
+    rm2pdf_path = Path(os.getenv("RM2PDF_PATH", "/usr/local/bin/rm2pdf")).expanduser()
+
+    if not xochitl_dir.exists():
+        raise RemarkableConfigurationError(f"XOCHITL_DIR does not exist: {xochitl_dir}")
+    if require_rm2pdf and not rm2pdf_path.exists():
+        raise RemarkableConfigurationError(f"rm2pdf executable does not exist: {rm2pdf_path}")
+
+    return RemarkableExportSettings(
+        xochitl_dir=xochitl_dir,
+        export_dir=export_dir,
+        state_dir=state_dir,
+        rm2pdf_path=rm2pdf_path,
+    )
+
+
+def load_settings() -> RemarkableSyncSettings:
+    return load_sync_settings()

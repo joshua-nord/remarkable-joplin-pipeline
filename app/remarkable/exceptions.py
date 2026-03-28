@@ -8,3 +8,7 @@ class SSHCommandError(RuntimeError):
 
 class SyncCommandError(RuntimeError):
     """Raised when xochitl sync fails."""
+
+
+class ExportCommandError(RuntimeError):
+    """Raised when local PDF export fails."""
