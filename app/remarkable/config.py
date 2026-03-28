@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import sys
+from importlib.util import find_spec
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +28,9 @@ class RemarkableExportSettings:
     export_dir: Path
     state_dir: Path
     rm2pdf_path: Path
+    rmrl_python_path: Path | None
+    rmrl_source_path: Path | None
+    rmrl_no_expand: bool
 
 
 def load_sync_settings() -> RemarkableSyncSettings:
@@ -69,17 +74,31 @@ def load_export_settings(*, require_rm2pdf: bool = True) -> RemarkableExportSett
     export_dir = Path(os.getenv("EXPORT_DIR", "/data/exported"))
     state_dir = Path(os.getenv("STATE_DIR", "/data/state"))
     rm2pdf_path = Path(os.getenv("RM2PDF_PATH", "/usr/local/bin/rm2pdf")).expanduser()
+    rmrl_python = os.getenv("RMRL_PYTHON_PATH", "").strip()
+    rmrl_source = os.getenv("RMRL_SOURCE_PATH", "").strip()
+    rmrl_no_expand = os.getenv("RMRL_NO_EXPAND", "true").strip().lower() not in {"0", "false", "no"}
+    rmrl_python_path: Path | None = None
+    rmrl_source_path: Path | None = None
 
     if not xochitl_dir.exists():
         raise RemarkableConfigurationError(f"XOCHITL_DIR does not exist: {xochitl_dir}")
     if require_rm2pdf and not rm2pdf_path.exists():
         raise RemarkableConfigurationError(f"rm2pdf executable does not exist: {rm2pdf_path}")
+    if rmrl_python:
+        rmrl_python_path = Path(rmrl_python).expanduser()
+    elif find_spec("rmrl") is not None:
+        rmrl_python_path = Path(sys.executable)
+    if rmrl_source:
+        rmrl_source_path = Path(rmrl_source).expanduser()
 
     return RemarkableExportSettings(
         xochitl_dir=xochitl_dir,
         export_dir=export_dir,
         state_dir=state_dir,
         rm2pdf_path=rm2pdf_path,
+        rmrl_python_path=rmrl_python_path,
+        rmrl_source_path=rmrl_source_path,
+        rmrl_no_expand=rmrl_no_expand,
     )
 
 

@@ -96,5 +96,35 @@ class ImportStateStore:
         )
         self._conn.commit()
 
+    def upsert_recovered_import(
+        self,
+        *,
+        source_key: str,
+        source_uuid: str | None,
+        pdf_sha256: str,
+        file_path: str,
+        note_id: str,
+        resource_id: str,
+        imported_at: str,
+    ) -> ImportRecord:
+        self.record_import(
+            source_key=source_key,
+            source_uuid=source_uuid,
+            pdf_sha256=pdf_sha256,
+            file_path=file_path,
+            note_id=note_id,
+            resource_id=resource_id,
+            imported_at=imported_at,
+        )
+        return ImportRecord(
+            source_key=source_key,
+            source_uuid=source_uuid,
+            pdf_sha256=pdf_sha256,
+            file_path=file_path,
+            note_id=note_id,
+            resource_id=resource_id,
+            imported_at=imported_at,
+        )
+
     def close(self) -> None:
         self._conn.close()

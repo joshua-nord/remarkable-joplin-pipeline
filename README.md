@@ -13,7 +13,11 @@ This repo now contains the application-side pipeline only:
 - top-level orchestration for sync, export, import, or full pipeline
 - container image suitable for one-shot execution
 
-The export path currently targets the classic `xochitl` bundle format used by `rm2pdf`.
+The export path targets the classic `xochitl` bundle format and now uses a split renderer strategy:
+
+- `rm2pdf` for notebook-only documents
+- forked `rmrl` for PDF-backed documents, including mixed documents with inserted note pages
+
 Upstream `rm2pdf` still documents limitations with newer reMarkable v3 `.rm` v6 files and some source PDFs.
 
 ## Quick start
@@ -104,10 +108,14 @@ The export step:
 - stores export state in sqlite under `STATE_DIR`
 - skips unchanged documents on rerun when the source signature matches
 - writes sidecar manifest JSON next to exported PDFs
+- uses `rm2pdf` for notebook-only exports
+- uses forked `rmrl` for PDF-backed exports
+- uses `--no-expand` for PDF-backed exports to preserve the source PDF page geometry more faithfully
 
 Note:
 
 - export is fully local and does not require live tablet access
+- PDF-backed export support currently depends on `joshua-nord/rmrl` branch `remarkable-pipeline`
 - one source PDF in testing still fails due to an upstream `rm2pdf` parser limitation
 
 ## Full Pipeline
@@ -158,6 +166,8 @@ Important keys:
 - `STATE_DIR`
 - `STATE_DB_PATH`
 - `RM2PDF_PATH`
+- `RMRL_PYTHON_PATH`
+- `RMRL_NO_EXPAND`
 - `JOPLIN_API_URL`
 - `JOPLIN_TOKEN`
 - `JOPLIN_NOTEBOOK_NAME`
@@ -173,3 +183,4 @@ Important keys:
 - This repo contains the application only
 - Kubernetes and Helm configuration should live outside this repo
 - The container image is designed for one-shot execution and is the intended unit for later CronJob packaging
+- The current container build installs forked `rmrl` from `https://github.com/joshua-nord/rmrl` branch `remarkable-pipeline`

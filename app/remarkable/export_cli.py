@@ -9,7 +9,7 @@ from app.remarkable.config import load_export_settings
 from app.remarkable.exceptions import ExportCommandError, RemarkableConfigurationError
 from app.remarkable.export import (
     ExportStateStore,
-    RM2PDFConverter,
+    HybridRemarkableConverter,
     RemarkableLocalExporter,
     format_export_summary,
 )
@@ -55,7 +55,12 @@ def main() -> int:
                 metadata_store=metadata_store,
                 export_dir=settings.export_dir,
                 state_store=state_store,
-                converter=RM2PDFConverter(settings.rm2pdf_path),
+                converter=HybridRemarkableConverter(
+                    rm2pdf_path=settings.rm2pdf_path,
+                    rmrl_python_path=settings.rmrl_python_path,
+                    rmrl_source_path=settings.rmrl_source_path,
+                    rmrl_no_expand=settings.rmrl_no_expand,
+                ),
             )
             summary = exporter.export_all()
         finally:

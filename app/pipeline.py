@@ -13,7 +13,7 @@ from joplin.client import JoplinClient
 
 from app.remarkable.config import load_export_settings, load_sync_settings
 from app.remarkable.exceptions import ExportCommandError, RemarkableConfigurationError, SSHCommandError, SyncCommandError
-from app.remarkable.export import ExportStateStore, RM2PDFConverter, RemarkableLocalExporter
+from app.remarkable.export import ExportStateStore, HybridRemarkableConverter, RemarkableLocalExporter
 from app.remarkable.metadata import XochitlMetadataStore
 from app.remarkable.ssh_client import SSHClient
 from app.remarkable.sync import XochitlSyncer
@@ -115,7 +115,12 @@ def _run_export(result: PipelineResult) -> PipelineResult:
             metadata_store=metadata_store,
             export_dir=settings.export_dir,
             state_store=state_store,
-            converter=RM2PDFConverter(settings.rm2pdf_path),
+            converter=HybridRemarkableConverter(
+                rm2pdf_path=settings.rm2pdf_path,
+                rmrl_python_path=settings.rmrl_python_path,
+                rmrl_source_path=settings.rmrl_source_path,
+                rmrl_no_expand=settings.rmrl_no_expand,
+            ),
         )
         summary = exporter.export_all()
     finally:

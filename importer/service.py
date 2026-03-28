@@ -35,6 +35,7 @@ class PdfImporter:
 
         result = ImportResult()
         notebook_id = self.joplin_client.ensure_notebook(self.notebook_name)
+        existing_notes_by_source_uuid = self._existing_notes_by_source_uuid(notebook_id)
         tag_ids = [
             self.joplin_client.ensure_tag("remarkable"),
             self.joplin_client.ensure_tag("handwritten"),
@@ -42,6 +43,15 @@ class PdfImporter:
 
         for candidate in self._scan_candidates():
             existing = self.state_store.get_import(candidate.source_key)
+            if existing is None and candidate.source_uuid:
+                existing_note_id = existing_notes_by_source_uuid.get(candidate.source_uuid)
+                if existing_note_id is not None:
+                    note_title = self._note_title(candidate)
+                    existing = self._recovered_import_record(
+                        candidate=candidate,
+                        note_id=existing_note_id,
+                        note_title=note_title,
+                    )
             if existing is not None and existing.pdf_sha256 == candidate.sha256:
                 result.skipped_count += 1
                 logger.debug("Skipping already imported export: %s", candidate.path)
@@ -151,12 +161,50 @@ class PdfImporter:
 
     @staticmethod
     def _preferred_timestamp(candidate: ImportCandidate) -> datetime:
+        if candidate.source_modified_ts > 0:
+            return datetime.fromtimestamp(candidate.source_modified_ts).astimezone()
         if candidate.exported_at:
             try:
                 return datetime.fromisoformat(candidate.exported_at)
             except ValueError:
                 pass
-        return datetime.fromtimestamp(candidate.source_modified_ts).astimezone()
+        return datetime.now().astimezone()
+
+    def _existing_notes_by_source_uuid(self, notebook_id: str) -> dict[str, str]:
+        notes_by_source_uuid: dict[str, str] = {}
+        list_notes = getattr(self.joplin_client, "list_notes", None)
+        if list_notes is None:
+            return notes_by_source_uuid
+        for note in list_notes(parent_id=notebook_id):
+            body = note.get("body", "")
+            source_uuid = self._source_uuid_from_note_body(body)
+            if source_uuid:
+                notes_by_source_uuid[source_uuid] = note["id"]
+        return notes_by_source_uuid
+
+    def _recovered_import_record(self, *, candidate: ImportCandidate, note_id: str, note_title: str):
+        logger.info(
+            "Recovered existing Joplin note for source UUID %s; updating state instead of creating a duplicate",
+            candidate.source_uuid,
+        )
+        return self.state_store.upsert_recovered_import(
+            source_key=candidate.source_key,
+            source_uuid=candidate.source_uuid,
+            pdf_sha256="",
+            file_path=str(candidate.path),
+            note_id=note_id,
+            resource_id="",
+            imported_at=datetime.now().astimezone().isoformat(),
+        )
+
+    @staticmethod
+    def _source_uuid_from_note_body(body: str) -> str | None:
+        prefix = "Source UUID: "
+        for line in body.splitlines():
+            if line.startswith(prefix):
+                value = line[len(prefix):].strip()
+                return value if value and value != "unknown" else None
+        return None
 
     @staticmethod
     def _sha256(path: Path) -> str:

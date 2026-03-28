@@ -17,10 +17,12 @@ COPY main.py /app/main.py
 
 RUN pip install --no-cache-dir .
 
-# Install rm2pdf from upstream source.
+# Install rm2pdf from upstream source and the combined forked rmrl branch for PDF-backed documents.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends golang-go git \
     && GOBIN=/usr/local/bin go install github.com/rorycl/rm2pdf@v0.1.7 \
+    && pip install --no-cache-dir "git+https://github.com/joshua-nord/rmrl.git@remarkable-pipeline" \
+    && pip install --no-cache-dir "svglib<1.6" \
     && apt-get purge -y --auto-remove golang-go git \
     && rm -rf /var/lib/apt/lists/*
 

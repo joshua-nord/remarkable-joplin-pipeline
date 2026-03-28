@@ -5,6 +5,7 @@ import json
 import logging
 import sqlite3
 import subprocess
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -107,24 +108,105 @@ class ExportStateStore:
         self._conn.close()
 
 
-class RM2PDFConverter:
+class DocumentConverter(ABC):
+    @abstractmethod
+    def convert(self, document: RemarkableDocument, output_path: Path) -> str:
+        raise NotImplementedError
+
+    @abstractmethod
+    def engine_for(self, document: RemarkableDocument) -> str:
+        raise NotImplementedError
+
+
+class RM2PDFConverter(DocumentConverter):
     def __init__(self, rm2pdf_path: Path) -> None:
         self.rm2pdf_path = rm2pdf_path
 
-    def convert(self, input_path: Path, output_path: Path) -> None:
+    def convert(self, document: RemarkableDocument, output_path: Path) -> str:
         if not self.rm2pdf_path.exists():
             raise ExportCommandError(f"rm2pdf executable does not exist: {self.rm2pdf_path}")
         try:
             subprocess.run(
-                [str(self.rm2pdf_path), str(input_path), str(output_path)],
+                [str(self.rm2pdf_path), str(document.rm2pdf_input_path), str(output_path)],
                 check=True,
                 capture_output=True,
                 text=True,
             )
         except subprocess.CalledProcessError as exc:
             raise ExportCommandError(
-                f"rm2pdf failed for {input_path.name}: {exc.stderr.strip() or exc.stdout.strip() or exc}"
+                f"rm2pdf failed for {document.rm2pdf_input_path.name}: {exc.stderr.strip() or exc.stdout.strip() or exc}"
             ) from exc
+        return "rm2pdf"
+
+    def engine_for(self, document: RemarkableDocument) -> str:
+        return "rm2pdf"
+
+
+class RMRLPDFConverter(DocumentConverter):
+    def __init__(self, python_path: Path, *, source_path: Path | None = None, no_expand: bool = True) -> None:
+        self.python_path = python_path
+        self.source_path = source_path
+        self.no_expand = no_expand
+
+    def convert(self, document: RemarkableDocument, output_path: Path) -> str:
+        if not self.python_path.exists():
+            raise ExportCommandError(f"rmrl python executable does not exist: {self.python_path}")
+        command = [str(self.python_path), "-m", "rmrl"]
+        if self.no_expand:
+            command.append("--no-expand")
+        command.extend([str(document.source_pdf_path or document.metadata_path), str(output_path)])
+        env = None
+        if self.source_path is not None:
+            env = dict(subprocess.os.environ)
+            existing_pythonpath = env.get("PYTHONPATH", "")
+            source_path_str = str(self.source_path)
+            env["PYTHONPATH"] = (
+                f"{source_path_str}:{existing_pythonpath}" if existing_pythonpath else source_path_str
+            )
+        try:
+            subprocess.run(
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise ExportCommandError(
+                f"rmrl failed for {document.uuid}: {exc.stderr.strip() or exc.stdout.strip() or exc}"
+            ) from exc
+        return self.engine_for(document)
+
+    def engine_for(self, document: RemarkableDocument) -> str:
+        return "rmrl-no-expand" if self.no_expand else "rmrl"
+
+
+class HybridRemarkableConverter(DocumentConverter):
+    def __init__(
+        self,
+        *,
+        rm2pdf_path: Path,
+        rmrl_python_path: Path | None = None,
+        rmrl_source_path: Path | None = None,
+        rmrl_no_expand: bool = True,
+    ) -> None:
+        self.rm2pdf_converter = RM2PDFConverter(rm2pdf_path)
+        self.rmrl_converter = (
+            RMRLPDFConverter(rmrl_python_path, source_path=rmrl_source_path, no_expand=rmrl_no_expand)
+            if rmrl_python_path is not None
+            else None
+        )
+
+    def convert(self, document: RemarkableDocument, output_path: Path) -> str:
+        return self._converter_for(document).convert(document, output_path)
+
+    def engine_for(self, document: RemarkableDocument) -> str:
+        return self._converter_for(document).engine_for(document)
+
+    def _converter_for(self, document: RemarkableDocument) -> DocumentConverter:
+        if document.file_type == "pdf" and self.rmrl_converter is not None:
+            return self.rmrl_converter
+        return self.rm2pdf_converter
 
 
 class RemarkableLocalExporter:
@@ -134,7 +216,7 @@ class RemarkableLocalExporter:
         metadata_store: XochitlMetadataStore,
         export_dir: Path,
         state_store: ExportStateStore,
-        converter: RM2PDFConverter,
+        converter: DocumentConverter,
     ) -> None:
         self.metadata_store = metadata_store
         self.export_dir = export_dir
@@ -180,9 +262,9 @@ class RemarkableLocalExporter:
             output_dir = plan.output_path.parent
             output_dir.mkdir(parents=True, exist_ok=True)
             try:
-                logger.info("Exporting %s -> %s", plan.document.rm2pdf_input_path, plan.output_path)
-                self.converter.convert(plan.document.rm2pdf_input_path, plan.output_path)
-                self._write_manifest(plan.document, plan.output_path)
+                logger.info("Exporting %s -> %s using %s", plan.document.uuid, plan.output_path, self.converter.engine_for(plan.document))
+                export_engine = self.converter.convert(plan.document, plan.output_path)
+                self._write_manifest(plan.document, plan.output_path, export_engine)
                 self.state_store.record_success(
                     source_uuid=plan.document.uuid,
                     title=plan.document.title,
@@ -241,9 +323,10 @@ class RemarkableLocalExporter:
             exportable=True,
         )
 
-    @staticmethod
-    def _source_signature(document: RemarkableDocument) -> str:
+    def _source_signature(self, document: RemarkableDocument) -> str:
         digest = hashlib.sha256()
+        engine_marker = self.converter.engine_for(document)
+        digest.update(engine_marker.encode("utf-8"))
         for path in sorted(document.bundle_path.parent.glob(f"{document.bundle_path.name}*")):
             if not path.is_file():
                 continue
@@ -254,7 +337,7 @@ class RemarkableLocalExporter:
         return digest.hexdigest()
 
     @staticmethod
-    def _write_manifest(document: RemarkableDocument, output_path: Path) -> None:
+    def _write_manifest(document: RemarkableDocument, output_path: Path, export_engine: str) -> None:
         output_path.with_suffix(".json").write_text(
             json.dumps(
                 {
@@ -265,6 +348,7 @@ class RemarkableLocalExporter:
                     "folder_path": "/".join(document.folder_path_parts),
                     "document_type": document.document_type,
                     "file_type": document.file_type,
+                    "export_engine": export_engine,
                     "source_pdf_present": document.source_pdf_path is not None,
                 },
                 indent=2,

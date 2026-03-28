@@ -40,6 +40,12 @@ class JoplinClient:
         }
         return self._request("POST", "/notes", json=payload)["id"]
 
+    def list_notes(self, *, parent_id: str) -> list[dict[str, Any]]:
+        return self._paginate(
+            f"/folders/{parent_id}/notes",
+            params={"fields": "id,parent_id,title,body"},
+        )
+
     def update_note(self, *, note_id: str, parent_id: str, title: str, body: str) -> str:
         payload = {
             "parent_id": parent_id,
