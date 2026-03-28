@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from importer.exceptions import JoplinApiError
 from importer.manifest import load_manifest_for_pdf
@@ -44,12 +46,12 @@ class PdfImporter:
         for candidate in self._scan_candidates():
             existing = self.state_store.get_import(candidate.source_key)
             if existing is None and candidate.source_uuid:
-                existing_note_id = existing_notes_by_source_uuid.get(candidate.source_uuid)
-                if existing_note_id is not None:
+                existing_note = self._select_recovery_note(existing_notes_by_source_uuid.get(candidate.source_uuid, []))
+                if existing_note is not None:
                     note_title = self._note_title(candidate)
                     existing = self._recovered_import_record(
                         candidate=candidate,
-                        note_id=existing_note_id,
+                        note_id=existing_note["id"],
                         note_title=note_title,
                     )
             if existing is not None and existing.pdf_sha256 == candidate.sha256:
@@ -170,8 +172,8 @@ class PdfImporter:
                 pass
         return datetime.now().astimezone()
 
-    def _existing_notes_by_source_uuid(self, notebook_id: str) -> dict[str, str]:
-        notes_by_source_uuid: dict[str, str] = {}
+    def _existing_notes_by_source_uuid(self, notebook_id: str) -> dict[str, list[dict[str, Any]]]:
+        notes_by_source_uuid: dict[str, list[dict[str, Any]]] = defaultdict(list)
         list_notes = getattr(self.joplin_client, "list_notes", None)
         if list_notes is None:
             return notes_by_source_uuid
@@ -179,8 +181,21 @@ class PdfImporter:
             body = note.get("body", "")
             source_uuid = self._source_uuid_from_note_body(body)
             if source_uuid:
-                notes_by_source_uuid[source_uuid] = note["id"]
+                notes_by_source_uuid[source_uuid].append(note)
         return notes_by_source_uuid
+
+    def _select_recovery_note(self, notes: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not notes:
+            return None
+        if len(notes) > 1:
+            note_ids = ", ".join(note["id"] for note in notes)
+            logger.warning(
+                "Multiple Joplin notes matched the same Source UUID; reusing the oldest note to avoid growing duplicates: %s",
+                note_ids,
+            )
+        # Deterministic duplicate recovery keeps state drift from selecting a different
+        # note on each run and preserves the oldest original note when duplicates exist.
+        return sorted(notes, key=self._recovery_sort_key)[0]
 
     def _recovered_import_record(self, *, candidate: ImportCandidate, note_id: str, note_title: str):
         logger.info(
@@ -205,6 +220,25 @@ class PdfImporter:
                 value = line[len(prefix):].strip()
                 return value if value and value != "unknown" else None
         return None
+
+    @staticmethod
+    def _recovery_sort_key(note: dict[str, Any]) -> tuple[int, int, str]:
+        created_time = PdfImporter._note_timestamp_value(note, "user_created_time", "created_time")
+        updated_time = PdfImporter._note_timestamp_value(note, "user_updated_time", "updated_time")
+        return (created_time, updated_time, note["id"])
+
+    @staticmethod
+    def _note_timestamp_value(note: dict[str, Any], *fields: str) -> int:
+        for field in fields:
+            value = note.get(field)
+            if isinstance(value, int):
+                return value
+            if isinstance(value, str):
+                try:
+                    return int(value)
+                except ValueError:
+                    continue
+        return 0
 
     @staticmethod
     def _sha256(path: Path) -> str:

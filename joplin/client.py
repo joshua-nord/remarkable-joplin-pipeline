@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from requests import Response
 
 from importer.exceptions import JoplinApiError
 
@@ -23,6 +24,12 @@ class JoplinClient:
 
         payload = {"title": title}
         return self._request("POST", "/folders", json=payload)["id"]
+
+    def get_notebook_id(self, title: str) -> str | None:
+        for folder in self._paginate("/folders", params={"fields": "id,title"}):
+            if folder["title"] == title:
+                return folder["id"]
+        return None
 
     def ensure_tag(self, title: str) -> str:
         for tag in self._paginate("/tags", params={"fields": "id,title"}):
@@ -43,7 +50,7 @@ class JoplinClient:
     def list_notes(self, *, parent_id: str) -> list[dict[str, Any]]:
         return self._paginate(
             f"/folders/{parent_id}/notes",
-            params={"fields": "id,parent_id,title,body"},
+            params={"fields": "id,parent_id,title,body,created_time,user_created_time,updated_time,user_updated_time"},
         )
 
     def update_note(self, *, note_id: str, parent_id: str, title: str, body: str) -> str:
@@ -111,7 +118,7 @@ class JoplinClient:
                 timeout=self.timeout,
             )
             response.raise_for_status()
-            return response.json()
+            return self._decode_json_response(response)
         except requests.RequestException as exc:
             raise JoplinApiError(self._sanitize_error(exc)) from exc
 
@@ -120,3 +127,12 @@ class JoplinClient:
 
     def _sanitize_error(self, exc: requests.RequestException) -> str:
         return str(exc).replace(self.token, "[redacted]")
+
+    @staticmethod
+    def _decode_json_response(response: Response) -> dict[str, Any]:
+        if not response.content or not response.content.strip():
+            return {}
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise JoplinApiError(f"Invalid JSON response from Joplin API: {response.text[:200]}") from exc

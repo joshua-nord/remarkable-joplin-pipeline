@@ -49,6 +49,15 @@ The pipeline stages remain cleanly separated:
 
 The import stage reads only from `EXPORT_DIR` and sidecar manifest JSON files. It does not inspect raw xochitl directly.
 
+Importer recovery behavior:
+
+- importer state remains the primary source of truth for note reuse
+- if importer state is missing, the importer scans the target Joplin notebook for `Source UUID: ...` in note bodies
+- if exactly one matching note exists, the importer updates that note instead of creating a duplicate
+- if multiple matching notes exist, the importer deliberately reuses the oldest matching note by creation time to avoid making the duplicate situation worse
+- changed exports create a new PDF resource and update the existing note body to point at the new resource
+- unchanged exports are skipped cleanly on rerun
+
 ## reMarkable Source Sync
 
 The source-side sync flow is also available as a standalone local tool, separate from PDF export and Joplin import.
@@ -140,6 +149,15 @@ python main.py --export-only
 python main.py --import-only
 python main.py --process-only
 ```
+
+Duplicate inspection helper:
+
+```bash
+python -m importer.duplicate_report
+remarkable-joplin-duplicates
+```
+
+This helper is read-only. It reports duplicate groups by `Source UUID` in the configured Joplin notebook and shows which note the importer would prefer for recovery.
 
 Behavior:
 

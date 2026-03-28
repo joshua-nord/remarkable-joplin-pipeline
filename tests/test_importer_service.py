@@ -7,6 +7,7 @@ from pathlib import Path
 
 from importer.service import PdfImporter
 from importer.state import ImportStateStore
+from importer.duplicate_report import find_duplicate_notes_by_source_uuid
 
 
 class FakeJoplinClient:
@@ -25,7 +26,7 @@ class FakeJoplinClient:
 
     def create_resource(self, path: Path) -> str:
         self.created_resources.append(path)
-        return "resource-1"
+        return f"resource-{len(self.created_resources)}"
 
     def create_note(self, *, parent_id: str, title: str, body: str) -> str:
         self.created_notes.append((parent_id, title, body))
@@ -115,6 +116,8 @@ class ImporterServiceTests(unittest.TestCase):
                     "parent_id": "folder-reMarkable-dev",
                     "title": "older title",
                     "body": "Source: reMarkable\nSource UUID: uuid-1\nImported: old",
+                    "created_time": 100,
+                    "updated_time": 200,
                 }
             ]
             importer = PdfImporter(
@@ -133,6 +136,139 @@ class ImporterServiceTests(unittest.TestCase):
             self.assertEqual(len(client.updated_notes), 1)
             self.assertEqual(client.updated_notes[0][0], "existing-note-1")
             self.assertIsNotNone(recovered)
+
+    def test_importer_updates_tracked_note_when_export_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pdf_dir = tmp_path / "exported"
+            pdf_dir.mkdir()
+            pdf_path = pdf_dir / "note.pdf"
+            pdf_path.write_bytes(b"first-version")
+            pdf_path.with_suffix(".json").write_text(
+                '{"source_uuid":"uuid-1","title":"Meeting Notes","source_modified_ts":1711111111}'
+            )
+
+            state_store = ImportStateStore(tmp_path / "state.sqlite3")
+            client = FakeJoplinClient()
+            importer = PdfImporter(
+                pdf_dir=pdf_dir,
+                state_store=state_store,
+                joplin_client=client,
+                notebook_name="reMarkable-dev",
+            )
+
+            first = importer.run()
+            pdf_path.write_bytes(b"second-version")
+            second = importer.run()
+            record = state_store.get_import("uuid-1")
+            state_store.close()
+
+            self.assertEqual(first.imported_count, 1)
+            self.assertEqual(second.imported_count, 1)
+            self.assertEqual(len(client.created_notes), 1)
+            self.assertEqual(len(client.updated_notes), 1)
+            self.assertIsNotNone(record)
+            self.assertEqual(record.note_id, "note-1")
+            self.assertEqual(record.resource_id, "resource-2")
+
+    def test_importer_skips_unchanged_export_after_recovering_existing_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pdf_dir = tmp_path / "exported"
+            pdf_dir.mkdir()
+            pdf_path = pdf_dir / "note.pdf"
+            pdf_path.write_bytes(b"test-pdf")
+            pdf_path.with_suffix(".json").write_text(
+                '{"source_uuid":"uuid-1","title":"Meeting Notes","source_modified_ts":1711111111}'
+            )
+
+            state_store = ImportStateStore(tmp_path / "state.sqlite3")
+            client = FakeJoplinClient()
+            client.notebook_notes = [
+                {
+                    "id": "existing-note-1",
+                    "parent_id": "folder-reMarkable-dev",
+                    "title": "older title",
+                    "body": "Source: reMarkable\nSource UUID: uuid-1\nImported: old",
+                    "created_time": 100,
+                    "updated_time": 200,
+                }
+            ]
+            importer = PdfImporter(
+                pdf_dir=pdf_dir,
+                state_store=state_store,
+                joplin_client=client,
+                notebook_name="reMarkable-dev",
+            )
+
+            first = importer.run()
+            second = importer.run()
+            state_store.close()
+
+            self.assertEqual(first.imported_count, 1)
+            self.assertEqual(second.imported_count, 0)
+            self.assertEqual(second.skipped_count, 1)
+            self.assertEqual(len(client.created_notes), 0)
+            self.assertEqual(len(client.updated_notes), 1)
+
+    def test_importer_recovers_oldest_duplicate_note_when_multiple_notes_match_source_uuid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pdf_dir = tmp_path / "exported"
+            pdf_dir.mkdir()
+            pdf_path = pdf_dir / "note.pdf"
+            pdf_path.write_bytes(b"test-pdf")
+            pdf_path.with_suffix(".json").write_text(
+                '{"source_uuid":"uuid-1","title":"Meeting Notes","source_modified_ts":1711111111}'
+            )
+
+            state_store = ImportStateStore(tmp_path / "state.sqlite3")
+            client = FakeJoplinClient()
+            client.notebook_notes = [
+                {
+                    "id": "note-newer",
+                    "parent_id": "folder-reMarkable-dev",
+                    "title": "newer duplicate",
+                    "body": "Source: reMarkable\nSource UUID: uuid-1\nImported: old",
+                    "created_time": 200,
+                    "updated_time": 500,
+                },
+                {
+                    "id": "note-older",
+                    "parent_id": "folder-reMarkable-dev",
+                    "title": "older duplicate",
+                    "body": "Source: reMarkable\nSource UUID: uuid-1\nImported: old",
+                    "created_time": 100,
+                    "updated_time": 300,
+                },
+            ]
+            importer = PdfImporter(
+                pdf_dir=pdf_dir,
+                state_store=state_store,
+                joplin_client=client,
+                notebook_name="reMarkable-dev",
+            )
+
+            result = importer.run()
+            state_store.close()
+
+            self.assertEqual(result.imported_count, 1)
+            self.assertEqual(len(client.created_notes), 0)
+            self.assertEqual(len(client.updated_notes), 1)
+            self.assertEqual(client.updated_notes[0][0], "note-older")
+
+    def test_duplicate_report_groups_matching_source_uuid_notes(self) -> None:
+        duplicates = find_duplicate_notes_by_source_uuid(
+            [
+                {"id": "note-1", "body": "Source UUID: uuid-1", "title": "A"},
+                {"id": "note-2", "body": "Source UUID: uuid-1", "title": "B"},
+                {"id": "note-3", "body": "Source UUID: uuid-2", "title": "C"},
+                {"id": "note-4", "body": "no source uuid here", "title": "D"},
+            ]
+        )
+
+        self.assertEqual(sorted(duplicates.keys()), ["uuid-1"])
+        self.assertEqual([note["id"] for note in duplicates["uuid-1"]], ["note-1", "note-2"])
 
     def test_state_store_persists_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
