@@ -119,7 +119,34 @@ class PdfImporter:
                     source_pdf_present=manifest.source_pdf_present if manifest else None,
                 )
             )
-        return candidates
+        return self._dedupe_candidates(candidates)
+
+    def _dedupe_candidates(self, candidates: list[ImportCandidate]) -> list[ImportCandidate]:
+        by_source_key: dict[str, ImportCandidate] = {}
+        for candidate in candidates:
+            existing = by_source_key.get(candidate.source_key)
+            if existing is None:
+                by_source_key[candidate.source_key] = candidate
+                continue
+
+            winner = max((existing, candidate), key=self._candidate_preference_key)
+            if winner is not existing:
+                logger.info(
+                    "Ignoring superseded export for source %s: keeping %s instead of %s",
+                    candidate.source_key,
+                    winner.path,
+                    existing.path,
+                )
+                by_source_key[candidate.source_key] = winner
+            else:
+                logger.info(
+                    "Ignoring superseded export for source %s: keeping %s instead of %s",
+                    candidate.source_key,
+                    existing.path,
+                    candidate.path,
+                )
+
+        return sorted(by_source_key.values(), key=lambda candidate: str(candidate.path))
 
     def _note_title(self, candidate: ImportCandidate) -> str:
         title_dt = self._preferred_timestamp(candidate)
@@ -171,6 +198,23 @@ class PdfImporter:
             except ValueError:
                 pass
         return datetime.now().astimezone()
+
+    @classmethod
+    def _candidate_preference_key(cls, candidate: ImportCandidate) -> tuple[int, float, str]:
+        return (
+            candidate.source_modified_ts,
+            cls._exported_at_timestamp(candidate.exported_at),
+            str(candidate.path),
+        )
+
+    @staticmethod
+    def _exported_at_timestamp(value: str | None) -> float:
+        if not value:
+            return 0.0
+        try:
+            return datetime.fromisoformat(value).timestamp()
+        except ValueError:
+            return 0.0
 
     def _existing_notes_by_source_uuid(self, notebook_id: str) -> dict[str, list[dict[str, Any]]]:
         notes_by_source_uuid: dict[str, list[dict[str, Any]]] = defaultdict(list)

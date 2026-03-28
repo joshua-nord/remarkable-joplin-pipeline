@@ -106,6 +106,59 @@ class RemarkableExportTests(unittest.TestCase):
             self.assertEqual(command[1], str(pdf_path))
             self.assertEqual(command[2], str(output_path))
 
+    def test_exporter_removes_superseded_output_when_export_path_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            xochitl_dir = root / "xochitl"
+            export_dir = root / "exported"
+            state_dir = root / "state"
+            xochitl_dir.mkdir()
+
+            (xochitl_dir / "doc.metadata").write_text(
+                json.dumps(
+                    {
+                        "type": "DocumentType",
+                        "visibleName": "Quick sheets",
+                        "parent": "",
+                        "deleted": False,
+                        "lastModified": "1711111111",
+                    }
+                )
+            )
+            (xochitl_dir / "doc.content").write_text(json.dumps({"fileType": "notebook"}))
+            (xochitl_dir / "doc.pagedata").write_text("page")
+
+            old_output = export_dir / "2024-01-01_00-00__Quick sheets__doc.pdf"
+            old_output.parent.mkdir(parents=True, exist_ok=True)
+            old_output.write_bytes(b"old-pdf")
+            old_output.with_suffix(".json").write_text("{}")
+
+            converter = FakeConverter()
+            state_store = ExportStateStore(state_dir)
+            state_store.record_success(
+                source_uuid="doc",
+                title="Quick sheets",
+                source_signature="old-signature",
+                output_path=old_output,
+            )
+
+            exporter = RemarkableLocalExporter(
+                metadata_store=XochitlMetadataStore(xochitl_dir),
+                export_dir=export_dir,
+                state_store=state_store,
+                converter=converter,
+            )
+
+            summary = exporter.export_all()
+            state_store.close()
+
+            new_output = export_dir / "2024-03-22_08-38__Quick sheets__doc.pdf"
+            self.assertEqual(summary.exported_count, 1)
+            self.assertFalse(old_output.exists())
+            self.assertFalse(old_output.with_suffix(".json").exists())
+            self.assertTrue(new_output.exists())
+            self.assertTrue(new_output.with_suffix(".json").exists())
+
     def test_rmrl_converter_uses_no_expand_for_pdf_backed_documents(self) -> None:
         converter = RMRLPDFConverter(Path("/tmp/python"), no_expand=True)
         document = type(

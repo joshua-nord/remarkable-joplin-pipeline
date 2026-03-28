@@ -270,6 +270,44 @@ class ImporterServiceTests(unittest.TestCase):
         self.assertEqual(sorted(duplicates.keys()), ["uuid-1"])
         self.assertEqual([note["id"] for note in duplicates["uuid-1"]], ["note-1", "note-2"])
 
+    def test_importer_ignores_stale_export_when_multiple_pdfs_share_source_uuid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pdf_dir = tmp_path / "exported"
+            pdf_dir.mkdir()
+
+            old_pdf = pdf_dir / "2023-10-26_13-31__Quick sheets__uuid-1.pdf"
+            old_pdf.write_bytes(b"old-pdf")
+            old_pdf.with_suffix(".json").write_text(
+                '{"source_uuid":"uuid-1","title":"Quick sheets","source_modified_ts":1698327060,"exported_at":"2026-03-28T22:44:00+00:00"}'
+            )
+
+            new_pdf = pdf_dir / "2026-03-28_22-45__Quick sheets__uuid-1.pdf"
+            new_pdf.write_bytes(b"new-pdf")
+            new_pdf.with_suffix(".json").write_text(
+                '{"source_uuid":"uuid-1","title":"Quick sheets","source_modified_ts":1774737900,"exported_at":"2026-03-28T22:54:00+00:00"}'
+            )
+
+            state_store = ImportStateStore(tmp_path / "state.sqlite3")
+            client = FakeJoplinClient()
+            importer = PdfImporter(
+                pdf_dir=pdf_dir,
+                state_store=state_store,
+                joplin_client=client,
+                notebook_name="reMarkable-dev",
+            )
+
+            result = importer.run()
+            record = state_store.get_import("uuid-1")
+            state_store.close()
+
+            self.assertEqual(result.imported_count, 1)
+            self.assertEqual(len(client.created_resources), 1)
+            self.assertEqual(client.created_resources[0], new_pdf)
+            self.assertEqual(client.created_notes[0][1], "2026-03-28 18:45 - Quick sheets")
+            self.assertIsNotNone(record)
+            self.assertEqual(record.file_path, str(new_pdf))
+
     def test_state_store_persists_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "imports.sqlite3"

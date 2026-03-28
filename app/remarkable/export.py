@@ -104,6 +104,15 @@ class ExportStateStore:
         )
         self._conn.commit()
 
+    def get_output_path(self, source_uuid: str) -> Path | None:
+        row = self._conn.execute(
+            "SELECT output_path FROM exports WHERE source_uuid = ?",
+            (source_uuid,),
+        ).fetchone()
+        if row is None:
+            return None
+        return Path(row["output_path"])
+
     def close(self) -> None:
         self._conn.close()
 
@@ -261,10 +270,12 @@ class RemarkableLocalExporter:
 
             output_dir = plan.output_path.parent
             output_dir.mkdir(parents=True, exist_ok=True)
+            previous_output_path = self.state_store.get_output_path(plan.document.uuid)
             try:
                 logger.info("Exporting %s -> %s using %s", plan.document.uuid, plan.output_path, self.converter.engine_for(plan.document))
                 export_engine = self.converter.convert(plan.document, plan.output_path)
                 self._write_manifest(plan.document, plan.output_path, export_engine)
+                self._remove_superseded_export(previous_output_path, plan.output_path)
                 self.state_store.record_success(
                     source_uuid=plan.document.uuid,
                     title=plan.document.title,
@@ -355,6 +366,19 @@ class RemarkableLocalExporter:
             )
             + "\n"
         )
+
+    @staticmethod
+    def _remove_superseded_export(previous_output_path: Path | None, current_output_path: Path) -> None:
+        if previous_output_path is None or previous_output_path == current_output_path:
+            return
+
+        for stale_path in (previous_output_path, previous_output_path.with_suffix(".json")):
+            try:
+                if stale_path.exists():
+                    stale_path.unlink()
+                    logger.info("Removed superseded export artifact: %s", stale_path)
+            except OSError as exc:
+                logger.warning("Failed to remove superseded export artifact %s: %s", stale_path, exc)
 
 
 def format_export_summary(summary: ExportBatchSummary) -> str:
