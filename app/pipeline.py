@@ -30,6 +30,11 @@ def build_parser() -> argparse.ArgumentParser:
     stage_group.add_argument("--sync-only", action="store_true", help="Run only the tablet sync stage.")
     stage_group.add_argument("--export-only", action="store_true", help="Run only the local export stage.")
     stage_group.add_argument("--import-only", action="store_true", help="Run only the Joplin import stage.")
+    stage_group.add_argument(
+        "--process-only",
+        action="store_true",
+        help="Run export and import only, without attempting tablet sync.",
+    )
     parser.add_argument("--skip-verify", action="store_true", help="Skip the sync SSH verification step.")
     parser.add_argument("--verbose", action="store_true", help="Enable debug logging.")
     return parser
@@ -41,9 +46,10 @@ def main() -> int:
     result = PipelineResult()
 
     try:
-        run_sync = args.sync_only or (not args.export_only and not args.import_only)
-        run_export = args.export_only or (not args.sync_only and not args.import_only)
-        run_import = args.import_only or (not args.sync_only and not args.export_only)
+        process_only = args.process_only
+        run_sync = args.sync_only or (not args.export_only and not args.import_only and not process_only)
+        run_export = args.export_only or process_only or (not args.sync_only and not args.import_only)
+        run_import = args.import_only or process_only or (not args.sync_only and not args.export_only)
 
         if run_sync:
             result = _run_sync(result, skip_verify=args.skip_verify)
@@ -59,7 +65,8 @@ def main() -> int:
         return 1
 
     logger.info(
-        "Pipeline summary: sync_ok=%s sync_failed=%s discovered=%s exported=%s export_skipped=%s export_failed=%s imported=%s import_skipped=%s import_failed=%s",
+        "Pipeline summary: mode=%s sync_ok=%s sync_failed=%s discovered=%s exported=%s export_skipped=%s export_failed=%s imported=%s import_skipped=%s import_failed=%s",
+        _mode_name(args),
         result.synced,
         result.sync_failed,
         result.discovered_documents,
@@ -70,7 +77,9 @@ def main() -> int:
         result.import_skipped_count,
         result.import_failed_count,
     )
-    if result.export_failures > 0 or result.import_failed_count > 0:
+    if args.sync_only and not result.synced:
+        return 1
+    if not args.process_only and (result.export_failures > 0 or result.import_failed_count > 0):
         return 1
     return 0
 
@@ -151,3 +160,15 @@ def _run_import(result: PipelineResult) -> PipelineResult:
         import_result.failed_count,
     )
     return result
+
+
+def _mode_name(args: argparse.Namespace) -> str:
+    if args.sync_only:
+        return "sync-only"
+    if args.export_only:
+        return "export-only"
+    if args.import_only:
+        return "import-only"
+    if args.process_only:
+        return "process-only"
+    return "full"

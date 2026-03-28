@@ -130,6 +130,7 @@ Stage-specific runs:
 python main.py --sync-only
 python main.py --export-only
 python main.py --import-only
+python main.py --process-only
 ```
 
 Behavior:
@@ -137,6 +138,8 @@ Behavior:
 - if sync fails, the full pipeline fails clearly
 - if export partially fails, import can still process successfully exported PDFs
 - if one import fails, the importer continues with the rest
+- `--process-only` runs export -> import only and does not require tablet access
+- `--process-only` exits `0` after overall processing completes, even if some documents fail within export or import; those failures are still logged and included in the summary
 
 ## Config
 
