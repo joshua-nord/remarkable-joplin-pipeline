@@ -21,7 +21,7 @@ remarkable-local-export = "app.remarkable.export_cli:main"
 py-modules = ["main"]
 
 [tool.setuptools.packages.find]
-include = ["app*", "importer*", "joplin*", "remarkable*"]
+include = ["app*", "importer*", "joplin*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

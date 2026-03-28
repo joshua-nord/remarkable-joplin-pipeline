@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from remarkable.repository import RemarkableRepository
+from app.remarkable.metadata import XochitlMetadataStore
 
 
 class RemarkableRepositoryTests(unittest.TestCase):
@@ -33,9 +33,9 @@ class RemarkableRepositoryTests(unittest.TestCase):
                     }
                 )
             )
-            (root / "doc.content").write_text("{}")
+            (root / "doc.content").write_text(json.dumps({"fileType": "notebook"}))
 
-            documents = RemarkableRepository(root).list_documents()
+            documents = XochitlMetadataStore(root).list_documents()
 
             self.assertEqual(len(documents), 1)
             self.assertEqual(documents[0].title, "Daily Notes")

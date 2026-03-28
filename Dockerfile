@@ -10,9 +10,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md /app/
+COPY app /app/app
 COPY importer /app/importer
 COPY joplin /app/joplin
-COPY remarkable /app/remarkable
 COPY main.py /app/main.py
 
 RUN pip install --no-cache-dir .
@@ -24,4 +24,4 @@ RUN apt-get update \
     && apt-get purge -y --auto-remove golang-go git \
     && rm -rf /var/lib/apt/lists/*
 
-CMD ["python", "main.py"]
+CMD ["remarkable-joplin-pipeline"]

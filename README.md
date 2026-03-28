@@ -4,53 +4,46 @@ Local, one-way pipeline for importing reMarkable exports into Joplin.
 
 ## Current scope
 
-This first slice implements:
+This repo now contains the application-side pipeline only:
 
-- Python project scaffold
-- Joplin Data API client
-- Local PDF importer with SQLite-backed idempotency
-- reMarkable SSH mirror orchestration
-- reMarkable export discovery plus `rm2pdf` subprocess integration
-- Container image suitable for one-shot execution
+- reMarkable SSH sync from tablet to local xochitl mirror
+- local-only document discovery from the mirrored xochitl data
+- local PDF export with sqlite-backed export state
+- Joplin import from exported PDFs plus manifest metadata
+- top-level orchestration for sync, export, import, or full pipeline
+- container image suitable for one-shot execution
 
 The export path currently targets the classic `xochitl` bundle format used by `rm2pdf`.
-Upstream `rm2pdf` still documents that `.rm` v6 files from newer reMarkable v3 software are not supported.
+Upstream `rm2pdf` still documents limitations with newer reMarkable v3 `.rm` v6 files and some source PDFs.
 
 ## Quick start
 
-1. Copy `.env.example` to `.env` and fill in the Joplin settings.
-2. For importer-only testing, put PDFs in your scan directory, default `/data/exported`.
-3. Run:
-
-```bash
-python main.py
-```
-
-If `REMARKABLE_HOST`, `REMARKABLE_SSH_KEY_PATH`, and `RM2PDF_PATH` are configured, the app will also:
-
-- mirror the tablet `xochitl` directory into `/data/xochitl`
-- export documents into `/data/exported`
-- import newly exported PDFs into Joplin
-
-For development, point `JOPLIN_NOTEBOOK_NAME` at a temporary notebook so you can wipe test data freely.
-
-## Runtime modes
-
-This app is designed for one-shot container execution and works well as a Kubernetes CronJob target later.
-
-Examples:
+1. Copy `.env.example` to `.env`.
+2. Set the values you need in your local `.env`.
+3. Run the full pipeline:
 
 ```bash
 python main.py --verbose
-python main.py --skip-sync --skip-export
-python main.py --skip-import
-python main.py --fail-fast-export
 ```
 
-- `--skip-sync`: use an already mirrored `/data/xochitl`
-- `--skip-export`: only import existing PDFs from `/data/exported`
-- `--skip-import`: mirror and export without touching Joplin
-- `--fail-fast-export`: stop the run on the first broken reMarkable document instead of exporting the rest
+For development, point `JOPLIN_NOTEBOOK_NAME` at a temporary notebook like `reMarkable-dev`.
+
+## Apps And Stages
+
+The repo is intentionally split by responsibility:
+
+- [app/remarkable](/home/joshua/dev/personal/remarkable-joplin-pipeline/app/remarkable): reMarkable sync, inspection, metadata parsing, and local export
+- [importer](/home/joshua/dev/personal/remarkable-joplin-pipeline/importer): import from exported PDFs plus manifest metadata into Joplin
+- [joplin](/home/joshua/dev/personal/remarkable-joplin-pipeline/joplin): Joplin Data API client
+- [app/pipeline.py](/home/joshua/dev/personal/remarkable-joplin-pipeline/app/pipeline.py): top-level orchestration
+
+The pipeline stages remain cleanly separated:
+
+1. sync
+2. export
+3. import
+
+The import stage reads only from `EXPORT_DIR` and sidecar manifest JSON files. It does not inspect raw xochitl directly.
 
 ## reMarkable Source Sync
 
@@ -110,6 +103,12 @@ The export step:
 - writes exported PDFs into `EXPORT_DIR`
 - stores export state in sqlite under `STATE_DIR`
 - skips unchanged documents on rerun when the source signature matches
+- writes sidecar manifest JSON next to exported PDFs
+
+Note:
+
+- export is fully local and does not require live tablet access
+- one source PDF in testing still fails due to an upstream `rm2pdf` parser limitation
 
 ## Full Pipeline
 
@@ -133,10 +132,41 @@ python main.py --export-only
 python main.py --import-only
 ```
 
-The import stage reads only from exported PDFs and their sidecar manifests in `EXPORT_DIR`. It does not inspect raw `xochitl` directly.
+Behavior:
+
+- if sync fails, the full pipeline fails clearly
+- if export partially fails, import can still process successfully exported PDFs
+- if one import fails, the importer continues with the rest
+
+## Config
+
+Primary runtime settings live in your local `.env`.
+
+Important keys:
+
+- `REMARKABLE_HOST`
+- `REMARKABLE_SSH_KEY_PATH`
+- `REMARKABLE_SSH_USER`
+- `REMARKABLE_SSH_PORT`
+- `REMARKABLE_SSH_CONNECT_TIMEOUT`
+- `REMARKABLE_REMOTE_DIR`
+- `XOCHITL_DIR`
+- `EXPORT_DIR`
+- `STATE_DIR`
+- `STATE_DB_PATH`
+- `RM2PDF_PATH`
+- `JOPLIN_API_URL`
+- `JOPLIN_TOKEN`
+- `JOPLIN_NOTEBOOK_NAME`
 
 ## Runtime paths
 
 - Xochitl mirror: `/data/xochitl`
 - Exported PDFs: `/data/exported`
 - State: `/data/state`
+
+## Packaging Notes
+
+- This repo contains the application only
+- Kubernetes and Helm configuration should live outside this repo
+- The container image is designed for one-shot execution and is the intended unit for later CronJob packaging
