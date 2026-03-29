@@ -16,6 +16,7 @@ dependencies = [
 remarkable-joplin-pipeline = "main:main"
 remarkable-source-sync = "app.remarkable.cli:main"
 remarkable-local-export = "app.remarkable.export_cli:main"
+remarkable-export-cleanup = "app.remarkable.export_cleanup:main"
 remarkable-joplin-duplicates = "importer.duplicate_report:main"
 
 [tool.setuptools]

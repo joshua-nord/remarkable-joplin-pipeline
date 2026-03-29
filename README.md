@@ -159,6 +159,23 @@ remarkable-joplin-duplicates
 
 This helper is read-only. It reports duplicate groups by `Source UUID` in the configured Joplin notebook and shows which note the importer would prefer for recovery.
 
+Export cleanup helper:
+
+```bash
+python -m app.remarkable.export_cleanup --dry-run
+remarkable-export-cleanup
+remarkable-export-cleanup --delete
+```
+
+This helper scans `EXPORT_DIR` and sidecar manifests to report:
+
+- duplicate export groups for the same `source_uuid`
+- orphaned PDFs with no sidecar
+- orphaned sidecars with no PDF
+- malformed sidecars or files that cannot be associated cleanly
+
+Dry-run is the default and is the recommended first step. When duplicates exist, the helper keeps the newest valid export by manifest `exported_at`, then falls back to file mtime, then breaks ties deterministically by path. `--delete` removes only the stale/orphaned files identified by that same logic.
+
 Behavior:
 
 - if sync fails, the full pipeline fails clearly
