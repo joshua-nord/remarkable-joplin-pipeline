@@ -31,6 +31,7 @@ class ImportResult:
 @dataclass(slots=True)
 class PipelineResult:
     synced: bool = False
+    sync_skipped: bool = False
     sync_failed: bool = False
     discovered_documents: int = 0
     exported_count: int = 0

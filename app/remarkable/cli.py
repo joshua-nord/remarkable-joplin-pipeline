@@ -6,11 +6,7 @@ import logging
 from importer.logging import configure_logging
 
 from app.remarkable.config import load_settings
-from app.remarkable.exceptions import (
-    RemarkableConfigurationError,
-    SSHCommandError,
-    SyncCommandError,
-)
+from app.remarkable.exceptions import RemarkableConfigurationError, SSHCommandError, SyncCommandError
 from app.remarkable.inspect import format_summary, inspect_xochitl
 from app.remarkable.ssh_client import SSHClient
 from app.remarkable.sync import XochitlSyncer
@@ -54,10 +50,9 @@ def main() -> int:
             local_dir=settings.local_dir,
         )
 
-        if not args.skip_verify:
-            syncer.verify_connection()
-
-        syncer.sync()
+        sync_result = syncer.sync_or_skip(skip_verify=args.skip_verify)
+        if sync_result.skipped:
+            logger.warning("Skipping sync because the tablet is offline: %s", sync_result.skip_reason)
         summary = inspect_xochitl(settings.local_dir)
         print(format_summary(summary))
         return 0

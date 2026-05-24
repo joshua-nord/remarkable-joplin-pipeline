@@ -5,7 +5,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.remarkable.exceptions import SyncCommandError
+from app.remarkable.exceptions import SSHCommandError, SyncCommandError
 from app.remarkable.ssh_client import SSHClient
 
 logger = logging.getLogger(__name__)
@@ -16,6 +16,8 @@ class SyncResult:
     local_dir: Path
     file_count: int
     total_bytes: int
+    skipped: bool = False
+    skip_reason: str | None = None
 
 
 class XochitlSyncer:
@@ -33,6 +35,23 @@ class XochitlSyncer:
     def verify_connection(self) -> None:
         logger.info("Verifying SSH connectivity to reMarkable host %s", self.ssh_client.host)
         self.ssh_client.run("uname -a && test -d \"$HOME/.local/share/remarkable/xochitl\"")
+
+    def sync_or_skip(self, *, skip_verify: bool = False) -> SyncResult:
+        try:
+            if not skip_verify:
+                self.verify_connection()
+            return self.sync()
+        except (SSHCommandError, SyncCommandError) as exc:
+            if not is_unavailable_error(exc):
+                raise
+            reason = str(exc).strip() or "reMarkable host is unavailable"
+            return SyncResult(
+                local_dir=self.local_dir,
+                file_count=0,
+                total_bytes=0,
+                skipped=True,
+                skip_reason=reason,
+            )
 
     def sync(self) -> SyncResult:
         try:
@@ -101,3 +120,20 @@ class XochitlSyncer:
             file_count += 1
             total_bytes += path.stat().st_size
         return file_count, total_bytes
+
+
+def is_unavailable_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    if not message:
+        return False
+    transient_markers = (
+        "connection timed out",
+        "connection refused",
+        "no route to host",
+        "network is unreachable",
+        "could not resolve hostname",
+        "name or service not known",
+        "connection closed",
+        "broken pipe",
+    )
+    return any(marker in message for marker in transient_markers)

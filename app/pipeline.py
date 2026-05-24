@@ -65,9 +65,10 @@ def main() -> int:
         return 1
 
     logger.info(
-        "Pipeline summary: mode=%s sync_ok=%s sync_failed=%s discovered=%s exported=%s export_skipped=%s export_failed=%s imported=%s import_skipped=%s import_failed=%s",
+        "Pipeline summary: mode=%s sync_ok=%s sync_skipped=%s sync_failed=%s discovered=%s exported=%s export_skipped=%s export_failed=%s imported=%s import_skipped=%s import_failed=%s",
         _mode_name(args),
         result.synced,
+        result.sync_skipped,
         result.sync_failed,
         result.discovered_documents,
         result.exported_count,
@@ -77,7 +78,7 @@ def main() -> int:
         result.import_skipped_count,
         result.import_failed_count,
     )
-    if args.sync_only and not result.synced:
+    if args.sync_only and not result.synced and not result.sync_skipped:
         return 1
     if not args.process_only and (result.export_failures > 0 or result.import_failed_count > 0):
         return 1
@@ -98,11 +99,12 @@ def _run_sync(result: PipelineResult, *, skip_verify: bool) -> PipelineResult:
         remote_dir=settings.remote_dir,
         local_dir=settings.local_dir,
     )
-    if not skip_verify:
-        syncer.verify_connection()
-    syncer.sync()
-    result.synced = True
+    sync_result = syncer.sync_or_skip(skip_verify=skip_verify)
+    result.synced = not sync_result.skipped
+    result.sync_skipped = sync_result.skipped
     result.sync_failed = False
+    if sync_result.skipped:
+        logger.warning("Skipping sync because the tablet is offline: %s", sync_result.skip_reason)
     return result
 
 

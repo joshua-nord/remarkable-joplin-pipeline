@@ -79,6 +79,7 @@ It will:
 - verify SSH access to the tablet
 - pull `/home/root/.local/share/remarkable/xochitl` into `XOCHITL_DIR`
 - print a summary of `.metadata`, `.content`, and `.pdf` files
+- if the tablet is offline, skip the sync cleanly and exit 0 without treating the run as a failure
 
 Useful flags:
 
@@ -178,7 +179,8 @@ Dry-run is the default and is the recommended first step. When duplicates exist,
 
 Behavior:
 
-- if sync fails, the full pipeline fails clearly
+- if sync hits a real error, the full pipeline fails clearly
+- if the tablet is offline, sync skips cleanly and the pipeline can continue with the local mirror
 - if export partially fails, import can still process successfully exported PDFs
 - if one import fails, the importer continues with the rest
 - `--process-only` runs export -> import only and does not require tablet access
