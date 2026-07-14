@@ -7,6 +7,8 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssh-client rsync \
+    && groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin app \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md /app/
